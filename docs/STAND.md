@@ -274,8 +274,16 @@ Diese Regeln sind aus echten Vorfällen entstanden und gelten immer:
   29.11. 16:04:48, ok meldet `P319 B16`, M122 alle drei Treiber ohne Fehler (gstat 0).
   Pi-Stand `f4c936b` läuft seit 16:12. Datei auf dem NAS
   `\\NAS\Projekte\Lasercut Projekte\LumaCut-Firmware\lumacut-firmware-0.2.7.bin`.
-  Offen: nach den nächsten echten Aufträgen im Journal prüfen, ob „fast leer“ je vorkommt;
-  Flackern bei Schnitten → Elektrik prüfen.
+  Offen: nach den nächsten echten Aufträgen im Journal prüfen, ob „fast leer“ je vorkommt.
+- **Flackern beim Fahren = Versorgung (29.11., Besitzer):** Der Laser flackerte nur, wenn X
+  oder Y fuhr, mit je Achse anderer Frequenz. Die Firmware fasst die PWM (TIM1 CH2, Hardware)
+  innerhalb eines Bahnstücks nicht an, Software damit ausgeschlossen. Besitzer setzte 2 × 1000 µF
+  parallel an den 24-V-Eingang der LaserTree-Adapterplatine: **„deutlich besser“**. Ursache also
+  Einbrüche/Störungen der gemeinsamen 24-V-Versorgung durch die Motortreiber (SKR und Laser am
+  selben Netzteil). Offen: Spannungsfestigkeit der Elkos (≥ 35 V) bestätigen, 100 nF parallel,
+  Laser-Masse kurz und direkt an Netzteil-Minus, TTL-Leitung mit Masse verdrillt und weg von der
+  X-Motorleitung (fährt in derselben Kabelkette), langfristig eigenes Laser-Netzteil
+  (Massen verbinden).
 
 ## 8. Chronik: was bisher geschah
 
