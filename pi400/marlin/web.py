@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import errno
+import gc
 import json
 import logging
 import math
@@ -232,7 +233,7 @@ MATCAL_FILE = DATA / "matcal.json"
 # phase: finer step while active (homing, probing, focusing, running,
 # finishing, parking), None otherwise.
 job = {"file": "", "state": "idle", "line": 0, "total": 0, "error": "", "probe": None,
-       "phase": None, "optimizer": None}
+       "phase": None, "optimizer": None, "stream": None}
 job_lock = threading.Lock()
 stop_job = threading.Event()
 # Framing (op=frame) runs laser-off outline moves from a request payload. It
@@ -348,6 +349,7 @@ _LIVE_STATUS_FIELDS = {
     "position": lambda m: m.position,
     "fault": lambda m: m.fault,
     "workpiece_surface_z": lambda m: m.surface_z,
+    "stream": lambda m: m.stream_stats.summary(),
 }
 
 
@@ -2085,26 +2087,37 @@ def _execute_job(filename, commands, auto=None):
     # Start melody on the motor coils (no motion, laser off); a missing or
     # failing melody never stops the job.
     machine.play_melody("start", owner="job")
-    for i, command in enumerate(commands, 1):
-        _check_stop()
-        if _CAPTURE.match(command):
-            _capture(command)     # a picture while the line before runs; never stops the job
-            job["line"] = i
-            continue
-        normalized = normalize(command)
-        if normalized == "G28":
-            machine.safe_home(owner="job", clearance_mm=config["z_clearance_mm"])
-        elif normalized == "G30":
-            machine.probe_workpiece(owner="job")
-        elif normalized == "M2":
-            pass  # the worker always parks once at the end
-        elif normalized:
-            # Plain moves go out in a small ok-counted window (#18); all
-            # other lines drain it and run one at a time as before.
-            machine.stream_command(command, owner="job", timeout=150)
-        job["line"]=i
-    _set_phase("finishing")
-    machine.drain(owner="job")
+    machine.stream_stats.reset()
+    job["stream"] = None
+    # A full garbage collection on the Pi can pause every thread for tens of
+    # milliseconds; the planner of a fine engraving holds only about that
+    # much. Collect now, then not again until the lines are out.
+    gc.collect()
+    gc.disable()
+    try:
+        for i, command in enumerate(commands, 1):
+            _check_stop()
+            if _CAPTURE.match(command):
+                _capture(command)     # a picture while the line before runs; never stops the job
+                job["line"] = i
+                continue
+            normalized = normalize(command)
+            if normalized == "G28":
+                machine.safe_home(owner="job", clearance_mm=config["z_clearance_mm"])
+            elif normalized == "G30":
+                machine.probe_workpiece(owner="job")
+            elif normalized == "M2":
+                pass  # the worker always parks once at the end
+            elif normalized:
+                # Plain moves go out in an ok-counted window (#18); all
+                # other lines drain it and run one at a time as before.
+                machine.stream_command(command, owner="job", timeout=150)
+            job["line"]=i
+        _set_phase("finishing")
+        machine.drain(owner="job")
+    finally:
+        gc.enable()
+        _log_stream_stats(filename)
     _set_phase("parking")
     machine.park_safezone(owner="job")
     # An abort during the last lines or the park: the job is parked like
@@ -2114,6 +2127,20 @@ def _execute_job(filename, commands, auto=None):
         aborted.parked = True
         raise aborted
     job.update(state="complete", phase=None)
+
+
+def _log_stream_stats(filename):
+    """One line per job: did the planner ever run short because lines came late?"""
+    stats = machine.stream_stats.summary()
+    job["stream"] = stats
+    if not stats["lines"]:
+        return
+    level = logging.WARNING if stats["near_empty"] else logging.INFO
+    logging.log(level, "Datenfluss %s: %d Zeilen gestreamt, Planer %s Blöcke, im Lauf mindestens %s / "
+                "im Mittel %s belegt, %d× unter der Hälfte, %d× fast leer, längste Sendepause %.0f ms",
+                filename, stats["lines"], stats["planner_blocks"], stats["min_queued_blocks"],
+                stats["mean_queued_blocks"], stats["half_empty"], stats["near_empty"],
+                stats["max_write_gap_ms"])
 
 
 def _capture(command):

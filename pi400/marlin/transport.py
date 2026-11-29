@@ -60,18 +60,106 @@ AT_SWITCH_MM = 0.5     # a target this close to zero runs onto the switch
 
 def is_marlin_error(line: str) -> bool:
     return line.startswith("Error:") or Z_ENDSTOP_HIT.search(line) is not None
-# Streaming window (#18). The firmware's receive side holds at least 16 lines
-# of 96 characters: stay at half of both so a slow ok can never overflow it.
+# Streaming window (#18). The firmware's receive side holds 16 reported lines
+# of 96 characters (plus a reserve, 4 KB raw, rxlines.h); its "ok" comes when a
+# line is planned, not when it runs. A full window of 16 keeps 16 more lines
+# behind a full planner, which is what bridges a short pause of the Pi.
 # LUMACUT_STREAM_WINDOW=1 restores strict one-line-at-a-time sending.
 def _stream_window_setting(raw) -> int:
     try:
         return max(1, min(16, int(raw)))
     except (TypeError, ValueError):
-        return 8
+        return 16
 
 
-STREAM_MAX_LINES = _stream_window_setting(os.environ.get("LUMACUT_STREAM_WINDOW", "8"))
-STREAM_MAX_BYTES = 768
+STREAM_MAX_LINES = _stream_window_setting(os.environ.get("LUMACUT_STREAM_WINDOW", "16"))
+STREAM_MAX_BYTES = 16 * 96
+# "ok P<free planner blocks> B<free receive lines>" (firmware cmd_reply_ok).
+OK_FILL = re.compile(r"^ok P(\d+) B(\d+)", re.IGNORECASE)
+# While the Pi keeps up, the planner stays full (P near 0): every ok is answered
+# with the next line at once. A queue this short in the middle of a running
+# stream means the lines came too late; the head then slows down or stops at the
+# end of the last block and the beam goes dark there (planner.c freeze_one).
+STREAM_NEAR_EMPTY_BLOCKS = 8
+
+
+class StreamStats:
+    """Data flow Pi -> firmware for one job: does the planner ever run short?
+
+    A run is one stretch of streamed lines without a drain between them (a
+    drain empties the planner on purpose: M400, Z lift, end of job). Only after
+    the planner was full once in a run do short queues count, so the planned
+    stops between runs are not reported as late data.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.lines = 0
+        self.capacity = 0          # largest P seen = usable planner blocks
+        self.min_depth = None      # fewest queued blocks in a full run
+        self.near_empty = 0        # acks with <= STREAM_NEAR_EMPTY_BLOCKS queued
+        self.half_empty = 0        # acks with less than half the planner queued
+        self.first_near_empty_line = None
+        self.max_write_gap_ms = 0.0
+        self.max_ack_wait_ms = 0.0
+        self.runs = 0
+        self._run_full = False
+        self._last_write = None
+        self._depth_sum = 0
+        self._depth_n = 0
+
+    def note_ok(self, line: str):
+        m = OK_FILL.match(line)
+        if m:
+            self.capacity = max(self.capacity, int(m.group(1)))
+        return m
+
+    def run_ended(self):
+        self._run_full = False
+        self._last_write = None
+
+    def note_write(self, now: float):
+        if self._last_write is None:
+            self.runs += 1
+        elif self._run_full:
+            self.max_write_gap_ms = max(self.max_write_gap_ms, (now - self._last_write) * 1000.0)
+        self._last_write = now
+        self.lines += 1
+
+    def note_stream_ack(self, line: str, waited_s: float, streamed: int):
+        m = self.note_ok(line)
+        if not m or not self.capacity:
+            return
+        depth = self.capacity - int(m.group(1))
+        if not self._run_full:
+            if depth >= self.capacity - STREAM_NEAR_EMPTY_BLOCKS:
+                self._run_full = True
+            return
+        self.max_ack_wait_ms = max(self.max_ack_wait_ms, waited_s * 1000.0)
+        self.min_depth = depth if self.min_depth is None else min(self.min_depth, depth)
+        self._depth_sum += depth
+        self._depth_n += 1
+        if depth * 2 < self.capacity:
+            self.half_empty += 1
+        if depth <= STREAM_NEAR_EMPTY_BLOCKS:
+            self.near_empty += 1
+            if self.first_near_empty_line is None:
+                self.first_near_empty_line = streamed
+                LOG.warning("Datenfluss: Planer fast leer (%d Blöcke) bei gestreamter Zeile %d – "
+                            "der Pi lieferte zu spät, der Kopf bremst dort", depth, streamed)
+
+    def summary(self) -> dict:
+        return {
+            "lines": self.lines, "runs": self.runs, "planner_blocks": self.capacity,
+            "min_queued_blocks": self.min_depth,
+            "mean_queued_blocks": (round(self._depth_sum / self._depth_n, 1) if self._depth_n else None),
+            "half_empty": self.half_empty, "near_empty": self.near_empty,
+            "first_near_empty_line": self.first_near_empty_line,
+            "max_write_gap_ms": round(self.max_write_gap_ms, 1),
+            "max_ack_wait_ms": round(self.max_ack_wait_ms, 1),
+        }
 STREAMABLE = re.compile(r"^G0?[01]\s")
 # X/Y travel until web.py sets the Pi's configured one (config "travels";
 # measured with head v6 on 31.10.2026: 370 x 360, set via /api/settings).
@@ -399,6 +487,7 @@ class MarlinTransport:
         self.stream_bytes = STREAM_MAX_BYTES
         self.stream_error = ""
         self.streamed = 0
+        self.stream_stats = StreamStats()
 
     def _open(self):
         if self.serial_factory:
@@ -518,7 +607,8 @@ class MarlinTransport:
         belongs to one of the lines in flight and is followed by its ok;
         it is remembered and raised once the window is drained.
         """
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
         while True:
             line = self._read_line_locked(deadline)
             if self._is_fault_locked(line):
@@ -530,6 +620,9 @@ class MarlinTransport:
             if line.lower().startswith("ok"):
                 self.inflight.popleft()
                 self.commands += 1
+                self.stream_stats.note_stream_ack(
+                    line, time.monotonic() - started,
+                    self.streamed - len(self.inflight))
                 return
 
     def _drain_locked(self, timeout: float = 150.0):
@@ -551,6 +644,7 @@ class MarlinTransport:
             # Any normal exchange (M114, M5, G30, ...) must not read the
             # ok of a streamed line as its own answer.
             self._drain_locked(max(timeout, 150.0))
+        self.stream_stats.run_ended()
         self.state = "Busy"
         responses = []
         self.serial.write((cmd + "\n").encode("ascii"))
@@ -582,6 +676,7 @@ class MarlinTransport:
             if lower.startswith("ok"):
                 self.commands += 1
                 self.state = "Idle"
+                self.stream_stats.note_ok(line)
                 return responses
 
     def ensure_ready(self, owner=None):
@@ -865,6 +960,7 @@ class MarlinTransport:
             self._drain_locked(timeout)
         self.state = "Busy"
         self.serial.write((normalized + "\n").encode("ascii"))
+        self.stream_stats.note_write(time.monotonic())
         self.inflight.append(size)
         self.streamed += 1
         return []
@@ -2090,6 +2186,7 @@ class MarlinTransport:
                 "command_count": self.commands,
                 "stream_window": self.stream_window,
                 "streamed_count": self.streamed,
+                "stream": self.stream_stats.summary(),
                 "lightburn_clients": self.lightburn_clients,
                 "recent": list(self.lines)[-25:]
             }

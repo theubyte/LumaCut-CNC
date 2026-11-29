@@ -245,8 +245,9 @@ Transportfelder (`MarlinTransport.status()` in `transport.py`):
 | `cooldown_remaining_s` | int \| null | Nachlauf der Laserkühlung in s |
 | `serial_errors` | int | Zähler serieller Fehler |
 | `command_count` | int | Zähler gesendeter Befehle |
-| `stream_window` | int | Streaming-Fenster 1..16 (`LUMACUT_STREAM_WINDOW`, Standard 8) |
+| `stream_window` | int | Streaming-Fenster 1..16 (`LUMACUT_STREAM_WINDOW`, Standard 16 seit 29.11.2026, vorher 8) |
 | `streamed_count` | int | Zähler gestreamter Auftragszeilen |
+| `stream` | object | Datenfluss des laufenden bzw. letzten Auftrags, auch im Cache-Status live: `{lines, runs, planner_blocks, min_queued_blocks, mean_queued_blocks, half_empty, near_empty, first_near_empty_line, max_write_gap_ms, max_ack_wait_ms}`. `planner_blocks` = größtes gemeldetes `P` der Firmware (0.2.6: 127, ab 0.2.7: 319). Gezählt wird erst, wenn der Planer in einem Lauf einmal voll war (ein Lauf endet bei jedem einzeln gesendeten Befehl). `near_empty` > 0 = Zeilen kamen zu spät, der Kopf bremst dort mit brennendem Laser. `max_write_gap_ms` = längste Sendepause des Pi im vollen Lauf. |
 | `lightburn_clients` | int | Zähler bisheriger LightBurn-Verbindungen (kein „gerade verbunden“; dafür `owner == "lightburn"`) |
 | `recent` | string[] | letzte 25 Zeilen des seriellen Protokolls |
 
@@ -257,7 +258,7 @@ Felder aus `web.py` (`status()`):
 | `busy` | bool | Status aus Cache (Abschnitt 3.1) |
 | `stale_ms` | int \| null | Alter des Cache-Anteils |
 | `activity` | string | `"framing"` (Rahmen läuft), `"job"` (Auftrag `homing`/`probing`/`running` oder Warteschlange `running`/`pausing`), sonst `"idle"`. Achtung: Firmware-Update, LightBurn und kurze Web-Fahrten erscheinen hier als `"idle"`; dafür `owner` lesen. |
-| `job` | object | `{file, state, line, total, error, probe, phase, optimizer}`; `optimizer` = Ergebnis der Auftragsplanung im automatischen Ablauf `{applied, reason, before_s, after_s, seconds, blocks}`, sonst `null`; `phase` = genauerer Schritt solange aktiv: `homing`, `probing`, `focusing` (Höhenkorrektur rechnen), `running`, `finishing` (letzte gepufferte Bahnen), `parking`; sonst `null`. Ein `autorun` beginnt direkt mit `homing`/`probing`, nie mit `running`/`line=0`. `error` ist ein deutscher Satz mit dem nächsten Schritt (Abbruch: `Abgebrochen`); `probe` = `{done, total}` der Abtastpunkte bei `autorun` (ab `probing`, bleibt danach stehen), sonst `null`; `state` ∈ `idle`, `homing`, `probing`, `running`, `complete`, `aborted`, `error`. Bleibt nach dem Ende auf `complete`/`aborted`/`error` stehen. |
+| `job` | object | `{file, state, line, total, error, probe, phase, optimizer, stream}`; `stream` = `stream` (siehe Transport-Felder) am Ende des Auftrags, solange er läuft `null`; `optimizer` = Ergebnis der Auftragsplanung im automatischen Ablauf `{applied, reason, before_s, after_s, seconds, blocks}`, sonst `null`; `phase` = genauerer Schritt solange aktiv: `homing`, `probing`, `focusing` (Höhenkorrektur rechnen), `running`, `finishing` (letzte gepufferte Bahnen), `parking`; sonst `null`. Ein `autorun` beginnt direkt mit `homing`/`probing`, nie mit `running`/`line=0`. `error` ist ein deutscher Satz mit dem nächsten Schritt (Abbruch: `Abgebrochen`); `probe` = `{done, total}` der Abtastpunkte bei `autorun` (ab `probing`, bleibt danach stehen), sonst `null`; `state` ∈ `idle`, `homing`, `probing`, `running`, `complete`, `aborted`, `error`. Bleibt nach dem Ende auf `complete`/`aborted`/`error` stehen. |
 | `frame` | object | `{state, mode, line, total, error}`; `state` ∈ `idle`, `running`, `complete`, `aborted`, `error`; `mode` ∈ `""`, `box`, `hull` |
 | `queue` | object | `{items, state, current, max}` (siehe unten) |
 | `origin` | object | `{modes, anchors, coord_convention, user, placement}` (siehe unten) |

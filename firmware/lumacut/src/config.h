@@ -27,8 +27,12 @@ enum { AX_X = 0, AX_Y = 1, AX_Z = 2 };
 #define SWITCH_ZONE_MM 0.5f
 #define MAX_STEP_RATE 15000u  // steps/s per axis
 
-#define QUEUE_SLOTS 128       // planner ring; 127 usable, contract asks >= 32; must span
-                              // the braking distance plus the frozen PLAN_HORIZON_US
+#define QUEUE_SLOTS 320       // planner ring; 319 usable, contract asks >= 32; must span
+                              // the braking distance plus the frozen PLAN_HORIZON_US.
+                              // 0.2.7: was 128. A fine engraving (0.05 mm pixels at
+                              // 100 mm/s) runs 0.5 ms per block: 128 blocks bridged only
+                              // ~15 ms of a late Pi after the 50 ms horizon, 320 ~110 ms.
+                              // ~92 bytes per block, RAM stays far below the stack limit.
 #define PLAN_GATE_BLOCKS 8    // start stepping once this many blocks wait...
 #define PLAN_GATE_MS 30u      // ...or the oldest waited this long
 #define PLAN_HORIZON_US 50000u // freeze blocks this far ahead of the stepper

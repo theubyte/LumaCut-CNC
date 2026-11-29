@@ -5,7 +5,7 @@ ein Mensch oder ein neuer Claude-Chat – liest zuerst diese Datei. Sie
 erklärt, was das Projekt ist, wo alles liegt, welche Regeln gelten, was
 schon passiert ist, was gerade läuft und was als Nächstes kommt.
 
-Stand: **15.11.2026**. Wird mit jeder Änderung im selben Commit nachgezogen
+Stand: **29.11.2026**. Wird mit jeder Änderung im selben Commit nachgezogen
 (siehe [Pflege dieser Datei](#14-pflege-dieser-datei)).
 
 Inhalt:
@@ -256,6 +256,24 @@ Diese Regeln sind aus echten Vorfällen entstanden und gelten immer:
   Statusmeldungen dreimal nach und meldet ein getrenntes Board sofort.
 - **Windows-Studio:** ruht.
 - **LightBurn** geht übergangsweise noch über TCP 23.
+- **Datenfluss Pi → SKR (29.11., Frage „flackert der Laser wegen der Datenübertragung?“):**
+  Auf dem SKR läuft die eigene Firmware 0.2.6, der Pi auf `main`. Gemessen: Befehl hin und
+  zurück 0,5 ms (lokal über TCP 23 mit `G4 P0`), Pi-Rechenzeit ~8000 Zeilen/s (Messung mit
+  Ersatz-Seriell auf dem Pi), Dienst 3 % CPU, Status-Abfrage 5 ms CPU, keine USB-Fehler seit dem
+  Start. Der Schnitt vom 29.11. (`Neues-Projekt`, 400 mm/min S255, Fokus-Ausgleich nachgebaut)
+  läuft im Firmware-Simulator ohne Halt; am Ende des echten Laufs meldete die Firmware P0
+  (Planer voll). **Für Schnitte ist die Datenübertragung damit ausgeschlossen**; sieht der
+  Besitzer dort Flackern, ist es elektrisch (Netzteil, Laser-Interface, Kabel) – siehe Chronik
+  03.–05.11. **Gravuren:** Der Planer plant den letzten Block mit Halt, sobald weniger als 50 ms
+  Bewegung vorliegen. Bei 0,05-mm-Pixeln und 6000 mm/min bremste der Kopf mit 0.2.6 ab ~80 ms
+  Pi-Pause mitten in der Zeile, bei voller Leistung (Flecken/Pulsieren). Neu: Pi misst den
+  Datenfluss je Auftrag (Journal-Zeile „Datenfluss …“, `/api/status` → `stream`), Fenster 16
+  statt 8, keine Speicherbereinigung beim Streamen. **Firmware 0.2.7** (Planer 319 statt 127
+  Blöcke, schnelleres Neuplanen) übersteht im Simulator 200 ms Pause – gebaut, **noch nicht
+  geflasht** (nur mit dem Besitzer: Weboberfläche → Firmware-Datei hochladen,
+  `firmware/lumacut/.pio/build/skr_mini_mz/firmware.bin`, Kopie auf dem NAS
+  `\\NAS\Projekte\Lasercut Projekte\LumaCut-Firmware\`). Danach im Journal prüfen, ob
+  „fast leer“ je vorkommt.
 
 ## 8. Chronik: was bisher geschah
 

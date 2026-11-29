@@ -2,6 +2,13 @@
 
 Details und Begründungen stehen in den jeweiligen Commit-Messages.
 
+## 2026-11-29
+
+- **Laser flackert / pulsiert: Datenfluss Pi → SKR untersucht und gestärkt.** Gemessen: Ein Befehl braucht vom Pi zum SKR und zurück 0,5 ms, der Pi rechnet rund 8000 Auftragszeilen pro Sekunde, CPU-Last 3 %, keine USB-Fehler. Der Schnittauftrag vom 29.11. (400 mm/min, S255, mit Fokus-Ausgleich) läuft im Firmware-Simulator ohne einen Halt, am Ende war der Planer voll: Bei Schnitten ist die Datenübertragung nicht die Ursache. Gravuren sind empfindlich: Der Planer plant den letzten Block mit Stillstand, sobald weniger als 50 ms Bewegung vorliegen (`freeze_one`); bei 0,05-mm-Pixeln und 6000 mm/min bremste der Kopf mit Firmware 0.2.6 schon ab 80 ms Pi-Pause mitten in der Zeile, und der Laser brannte dabei mit voller Leistung weiter (Flecken, Pulsieren).
+- **Pi: Datenfluss-Messung pro Auftrag.** Der Pi liest aus jedem „ok P.. B..“ der Firmware, wie voll der Planer ist. Im Journal steht am Ende jedes Auftrags eine Zeile „Datenfluss …“ (Planer-Füllung, „fast leer“-Zähler, längste Sendepause), eine Warnung nennt die erste Zeile, an der der Planer fast leer lief. `/api/status` hat dazu `stream` (live) und `job.stream`.
+- **Pi: Sendefenster 16 statt 8 Zeilen** (die Firmware meldet 16 freie Empfangszeilen, 4 KB Puffer) und **keine Speicherbereinigung während des Streamens** (eine volle Python-Bereinigung kann alle Threads für Dutzende Millisekunden anhalten).
+- **Eigene Firmware 0.2.7 (gebaut, noch nicht geflasht):** Planer-Puffer 319 statt 127 Blöcke (RAM 43 von 64 KB), und der Planer rechnet je Block 2·a·Weg nur noch einmal statt bei jedem Neuplanen (der SKR hat keine Gleitkomma-Einheit). Im Simulator übersteht die feinste Gravur damit 200 ms Pi-Pause ohne Abbremsen (0.2.6: Flecken ab 80 ms). Flashen nur mit dem Besitzer an der Maschine.
+
 ## 2026-11-11
 
 - **Gestell v3 konstruiert:** Der Unterbau ist jetzt ein geschweißter Stahlrahmen aus Vierkantrohr. Die Alu-Profile bleiben nur dort, wo die Schienen sitzen. Mit Schweißplan und Zuschnittliste auf dem NAS (`gestell_v3`).

@@ -300,7 +300,7 @@ static void test_queue_sizes(void)
 {
     sim_reset();
     sim_cmd("M114");
-    CHECK(sim_out_has("ok P127 B16"));
+    CHECK(sim_out_has("ok P319 B16"));
 
     // The contract: at least 32 blocks and 16 lines of 96 characters.
     sim_out_clear();

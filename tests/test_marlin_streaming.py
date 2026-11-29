@@ -303,9 +303,42 @@ class StreamingTests(unittest.TestCase):
     def test_window_setting_is_clamped(self):
         self.assertEqual(transport._stream_window_setting("1"), 1)
         self.assertEqual(transport._stream_window_setting("99"), 16)
-        self.assertEqual(transport._stream_window_setting("abc"), 8)
-        self.assertEqual(transport._stream_window_setting(None), 8)
-        self.assertEqual(transport.STREAM_MAX_LINES, 8)
+        self.assertEqual(transport._stream_window_setting("abc"), 16)
+        self.assertEqual(transport._stream_window_setting(None), 16)
+        self.assertEqual(transport.STREAM_MAX_LINES, 16)
+        # 16 lines of at most 96 characters fit the firmware's reported lines.
+        self.assertLessEqual(transport.STREAM_MAX_BYTES, 16 * 96)
+
+    def test_stream_stats_count_a_short_queue_only_after_the_planner_was_full(self):
+        stats = transport.StreamStats()
+        stats.note_ok("ok P127 B16")              # idle exchange: capacity 127
+        stats.note_write(0.0)
+        stats.note_stream_ack("ok P120 B16", 0.001, 1)   # still filling: not counted
+        self.assertIsNone(stats.min_depth)
+        stats.note_stream_ack("ok P2 B16", 0.001, 2)     # full now
+        stats.note_stream_ack("ok P1 B15", 0.001, 3)
+        self.assertEqual(stats.near_empty, 0)
+        stats.note_stream_ack("ok P122 B16", 0.090, 4)   # 5 queued: the Pi came late
+        stats.note_stream_ack("ok P70 B16", 0.001, 5)    # 57 queued: under half
+        summary = stats.summary()
+        self.assertEqual(summary["planner_blocks"], 127)
+        self.assertEqual(summary["min_queued_blocks"], 5)
+        self.assertEqual(summary["near_empty"], 1)
+        self.assertEqual(summary["half_empty"], 2)
+        self.assertEqual(summary["first_near_empty_line"], 4)
+        self.assertEqual(summary["max_ack_wait_ms"], 90.0)
+        # A drain (M400, Z lift) empties the planner on purpose: the next run
+        # starts uncounted until it is full again.
+        stats.run_ended()
+        stats.note_stream_ack("ok P126 B16", 0.001, 6)
+        self.assertEqual(stats.summary()["near_empty"], 1)
+
+    def test_job_stream_keeps_a_full_planner_and_reports_it(self):
+        bridge, sim = self.run_job(raster(rows=20), execute_every=3, advanced_ok=True)
+        stats = bridge.stream_stats.summary()
+        self.assertEqual(stats["lines"], len(raster(rows=20)))
+        self.assertGreaterEqual(stats["runs"], 1)
+        self.assertEqual(stats["planner_blocks"], 16)    # SimMarlin reports P16 at most
 
     def test_emergency_latch_blocks_further_streaming(self):
         ref = [None]

@@ -61,14 +61,14 @@ static void replan(void)
     uint32_t newest = prev_i(head);
     uint32_t first = frozen;
     block_t *n = &q[newest];
-    float limit = 2.0f * n->accel * n->mm;
+    float limit = n->span_sqr;
     n->back_sqr = n->max_entry_sqr < limit ? n->max_entry_sqr : limit;
 
     uint32_t start = newest;
     while (start != first) {
         uint32_t i = prev_i(start);
         block_t *b = &q[i];
-        float cap = q[start].back_sqr + 2.0f * b->accel * b->mm;
+        float cap = q[start].back_sqr + b->span_sqr;
         if (cap > b->max_entry_sqr) cap = b->max_entry_sqr;
         start = i;
         if (cap == b->back_sqr) break;
@@ -81,7 +81,7 @@ static void replan(void)
             b->entry_sqr = pin_sqr;
         } else {
             const block_t *p = &q[prev_i(i)];
-            float reach = p->entry_sqr + 2.0f * p->accel * p->mm;
+            float reach = p->entry_sqr + p->span_sqr;
             b->entry_sqr = b->back_sqr < reach ? b->back_sqr : reach;
         }
         if (i == newest) break;
@@ -150,6 +150,7 @@ bool planner_line(const int32_t target[AXES], float speed, float accel, uint8_t 
     b->mm = mm;
     b->rate_per_mm = (float)count / mm;
     b->accel = accel;
+    b->span_sqr = 2.0f * accel * mm;
     b->nominal_sqr = speed * speed;
     b->power = power;
     b->flags = flags;
@@ -197,6 +198,7 @@ bool planner_dwell(uint32_t ms)
     b->mm = 0.0f;
     b->rate_per_mm = 0.0f;
     b->accel = 1.0f;
+    b->span_sqr = 0.0f;
     b->nominal_sqr = 0.0f;
     b->max_entry_sqr = 0.0f;
     b->back_sqr = 0.0f;

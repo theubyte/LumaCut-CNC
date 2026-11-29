@@ -28,6 +28,7 @@ typedef struct {
     bool exit_moving; // planned to run straight into the next block
     // Planner part.
     float mm, rate_per_mm, accel;
+    float span_sqr; // 2 * accel * mm: speed^2 gained or lost over the block
     float nominal_sqr, max_entry_sqr, back_sqr, entry_sqr;
 } block_t;
 
