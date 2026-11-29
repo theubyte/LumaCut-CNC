@@ -269,11 +269,13 @@ Diese Regeln sind aus echten Vorfällen entstanden und gelten immer:
   Pi-Pause mitten in der Zeile, bei voller Leistung (Flecken/Pulsieren). Neu: Pi misst den
   Datenfluss je Auftrag (Journal-Zeile „Datenfluss …“, `/api/status` → `stream`), Fenster 16
   statt 8, keine Speicherbereinigung beim Streamen. **Firmware 0.2.7** (Planer 319 statt 127
-  Blöcke, schnelleres Neuplanen) übersteht im Simulator 200 ms Pause – gebaut, **noch nicht
-  geflasht** (nur mit dem Besitzer: Weboberfläche → Firmware-Datei hochladen,
-  `firmware/lumacut/.pio/build/skr_mini_mz/firmware.bin`, Kopie auf dem NAS
-  `\\NAS\Projekte\Lasercut Projekte\LumaCut-Firmware\`). Danach im Journal prüfen, ob
-  „fast leer“ je vorkommt.
+  Blöcke, schnelleres Neuplanen) übersteht im Simulator 200 ms Pause. **29.11. ~16:20 auf
+  Wunsch des Besitzers per Selbst-Update über den Pi geflasht:** M115 meldet 0.2.7 vom
+  29.11. 16:04:48, ok meldet `P319 B16`, M122 alle drei Treiber ohne Fehler (gstat 0).
+  Pi-Stand `f4c936b` läuft seit 16:12. Datei auf dem NAS
+  `\\NAS\Projekte\Lasercut Projekte\LumaCut-Firmware\lumacut-firmware-0.2.7.bin`.
+  Offen: nach den nächsten echten Aufträgen im Journal prüfen, ob „fast leer“ je vorkommt;
+  Flackern bei Schnitten → Elektrik prüfen.
 
 ## 8. Chronik: was bisher geschah
 
