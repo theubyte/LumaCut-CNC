@@ -284,6 +284,14 @@ Diese Regeln sind aus echten Vorfällen entstanden und gelten immer:
   Laser-Masse kurz und direkt an Netzteil-Minus, TTL-Leitung mit Masse verdrillt und weg von der
   X-Motorleitung (fährt in derselben Kabelkette), langfristig eigenes Laser-Netzteil
   (Massen verbinden).
+  **Später am 29.11.:** wieder schlechter, Kreis (64 Stücke, F1000 S255, 17:39/17:44) nur halb
+  gelasert, bei Leerfahrten schwaches pulsierendes Leuchten. Firmware-Simulator mit genau diesem
+  Auftrag (Fokus-Ausgleich nachgebaut): Kreis durchgehend PWM 255 ohne Wechsel, Leerfahrt exakt 0.
+  Am Board: kein Reset seit dem Flash (`reset=software`), keine Fehler, Planer immer voll.
+  → Störung zwischen PA9 und Lasereingang (Masse/Signalweg/24 V). Nächster Test (Besitzer): TTL am
+  Laser abziehen und am Laser mit Minus brücken, X/Y fahren: dunkel = Signalweg/V2 (eigene
+  verdrillte Masseader, 1 kΩ Pull-down am Lasereingang), glimmt weiter = 24 V/Masse des Lasers
+  (eigene dicke Minusleitung, Klemmen, eigenes Netzteil).
 
 ## 8. Chronik: was bisher geschah
 
